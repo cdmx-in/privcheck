@@ -1,4 +1,4 @@
-# privacy-evidence
+# privcheck
 
 Code-grounded privacy-law **evidence packs**. Scans a codebase and emits one
 markdown artifact with citable findings for DPDPA (India) and GDPR checks —
@@ -26,10 +26,10 @@ NOT-DETERMINABLE rather than a guess.
 ## Install & run
 
 ```sh
-pip install privacy-evidence          # core scanner, zero dependencies
-pip install "privacy-evidence[llm]"   # + Check 2 (Claude classification)
+pip install privcheck          # core scanner, zero dependencies
+pip install "privcheck[llm]"   # + Check 2 (Claude classification)
 
-privacy-evidence scan . --profile dpdpa \
+privcheck scan . --profile dpdpa \
   --consent-templates "templates/**/*.html" \
   --out evidence-pack.md
 ```
@@ -46,14 +46,14 @@ else's codebase requires their consent to that.
 
 ## MCP server / Claude Code plugin
 
-`privacy-evidence-mcp` is a dependency-free stdio MCP server exposing one tool,
-`scan_privacy_evidence(root, profile?, consent_templates?, local_only?)`.
+`privcheck-mcp` is a dependency-free stdio MCP server exposing one tool,
+`privcheck_scan(root, profile?, consent_templates?, local_only?)`.
 The `.claude-plugin/plugin.json` manifest registers it as a Claude Code plugin.
 
 ## Tests
 
 ```sh
-python -m pytest privacy_evidence -q
+python -m pytest privcheck -q
 ```
 
 ## License

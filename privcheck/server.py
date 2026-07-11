@@ -1,8 +1,8 @@
-"""privacy-evidence — MCP server (stdio, JSON-RPC 2.0, newline-delimited).
+"""privcheck — MCP server (stdio, JSON-RPC 2.0, newline-delimited).
 
 Forked from vaporcheck's dependency-free server skeleton. Exposes one tool:
 
-  scan_privacy_evidence(root, profile?, consent_templates?, local_only?) ->
+  privcheck_scan(root, profile?, consent_templates?, local_only?) ->
       markdown evidence pack + structured verdicts
 """
 from __future__ import annotations
@@ -15,14 +15,14 @@ try:
     from . import languages, notice, pii, report
 except ImportError:  # run as a plain script (e.g. by the plugin manifest)
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from privacy_evidence import languages, notice, pii, report  # type: ignore
+    from privcheck import languages, notice, pii, report  # type: ignore
 
-SERVER_NAME = "privacy-evidence"
+SERVER_NAME = "privcheck"
 SERVER_VERSION = "0.1.0"
 DEFAULT_PROTOCOL = "2025-06-18"
 
 TOOLS = [{
-    "name": "scan_privacy_evidence",
+    "name": "privcheck_scan",
     "description": (
         "Scan a codebase and produce a privacy-law evidence pack: a personal-data "
         "INVENTORY (Prisma/TypeORM/SQL/OpenAPI, file:line cited), a consent-notice "
@@ -95,7 +95,7 @@ def handle(req):
         return _ok(rid, {"tools": TOOLS})
     if method == "tools/call":
         params = req.get("params") or {}
-        if params.get("name") != "scan_privacy_evidence":
+        if params.get("name") != "privcheck_scan":
             return _err(rid, -32602, f"unknown tool: {params.get('name')!r}")
         try:
             payload = _scan(params.get("arguments") or {})

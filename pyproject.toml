@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "privacy-evidence"
+name = "privcheck"
 version = "0.1.0"
 description = "Code-grounded privacy-law evidence packs — scans a codebase and emits citable PASS/FAIL/NOT-DETERMINABLE findings for DPDPA/GDPR checks, every claim pinned to file:line."
 readme = "README.md"
@@ -23,12 +23,12 @@ dependencies = []  # core scanner is stdlib-only; Check 2 needs the [llm] extra
 llm = ["anthropic"]  # consent-notice classification (Check 2) via the Claude API
 
 [project.urls]
-Homepage = "https://github.com/cdmx-in/privacy-evidence"
-Repository = "https://github.com/cdmx-in/privacy-evidence"
+Homepage = "https://github.com/cdmx-in/privcheck"
+Repository = "https://github.com/cdmx-in/privcheck"
 
 [project.scripts]
-privacy-evidence = "privacy_evidence.cli:main"
-privacy-evidence-mcp = "privacy_evidence.server:main"
+privcheck = "privcheck.cli:main"
+privcheck-mcp = "privcheck.server:main"
 
 [tool.setuptools]
-packages = ["privacy_evidence"]
+packages = ["privcheck"]

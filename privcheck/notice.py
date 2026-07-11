@@ -5,7 +5,7 @@ v0 does not auto-discover templates: the caller passes explicit paths/globs
 credentials all degrade to NOT-DETERMINABLE — never to a guess.
 
 Sends template text to the Anthropic API (the caller is warned by the CLI).
-Requires `pip install privacy-evidence[llm]` and Anthropic credentials
+Requires `pip install privcheck[llm]` and Anthropic credentials
 (ANTHROPIC_API_KEY or an `ant auth login` profile).
 """
 from __future__ import annotations
@@ -95,7 +95,7 @@ def check(template_paths: list[Path], root: Path, profile: str,
     try:
         import anthropic
     except ImportError:
-        return nd("anthropic SDK not installed — pip install privacy-evidence[llm].")
+        return nd("anthropic SDK not installed — pip install privcheck[llm].")
     try:
         client = anthropic.Anthropic()
     except Exception as e:

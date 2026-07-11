@@ -1,6 +1,6 @@
-"""privacy-evidence scan CLI.
+"""privcheck scan CLI.
 
-    privacy-evidence scan . --profile dpdpa --consent-templates "templates/**/*.html"
+    privcheck scan . --profile dpdpa --consent-templates "templates/**/*.html"
 """
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ try:
     from . import languages, notice, pii, report
 except ImportError:  # run as a plain script from the source tree
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from privacy_evidence import languages, notice, pii, report  # type: ignore
+    from privcheck import languages, notice, pii, report  # type: ignore
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="privacy-evidence",
+    ap = argparse.ArgumentParser(prog="privcheck",
                                  description="Code-grounded privacy-law evidence packs.")
     sub = ap.add_subparsers(dest="command", required=True)
     scan = sub.add_parser("scan", help="scan a codebase and emit an evidence pack")
