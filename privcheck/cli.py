@@ -9,10 +9,10 @@ import sys
 from pathlib import Path
 
 try:
-    from . import languages, notice, pii, report
+    from . import isms, languages, notice, pii, report
 except ImportError:  # run as a plain script from the source tree
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from privcheck import languages, notice, pii, report  # type: ignore
+    from privcheck import isms, languages, notice, pii, report  # type: ignore
 
 
 def main(argv=None) -> int:
@@ -48,8 +48,9 @@ def main(argv=None) -> int:
     findings, sources = pii.scan(root)
     notices = notice.check(templates, root, args.profile, local_only=args.local_only)
     langs = languages.check(root, args.profile)
+    controls = isms.check(root)
 
-    pack = report.render(str(root), args.profile, findings, sources, notices, langs)
+    pack = report.render(str(root), args.profile, findings, sources, notices, langs, controls)
     print(pack)
     if args.out:
         Path(args.out).write_text(pack, encoding="utf-8")

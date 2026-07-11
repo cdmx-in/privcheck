@@ -1,0 +1,121 @@
+"""Check 4 — security-control evidence vs ISO/IEC 27001:2022 Annex A.
+
+An ISMS is an organizational system; conformity cannot be read from code.
+This check therefore emits EVIDENCE of code-level control deviations only —
+hardcoded secrets, weak cryptography, disabled TLS verification, committed
+env files, debug config — each pinned to file:line and mapped to the Annex A
+control it touches. No findings != conformity, and the report says so.
+
+Detection is regex over source lines — deterministic and citable.
+Secret VALUES are never reproduced in the findings.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .pii import SKIP_DIRS
+
+SOURCE_EXTS = {
+    ".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".rb", ".php", ".cs",
+    ".kt", ".swift", ".c", ".cpp", ".h", ".scala", ".sh", ".ps1",
+    ".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".conf", ".properties",
+}
+# lockfiles/minified are full of integrity hashes ("sha1-...") — not evidence
+SKIP_NAMES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock",
+              "cargo.lock", "go.sum", "composer.lock"}
+_ENV_OK = re.compile(r"(?i)\.env\.(example|sample|template|dist)$")
+
+# secret-named identifier assigned a string literal of 8+ chars
+_SECRET = re.compile(
+    r"""(?ix)\b(api[_-]?key|apikey|secret[_-]?key|client[_-]?secret|secret
+        |passwd|password|auth[_-]?token|access[_-]?token|private[_-]?key)\b
+        \s*[:=]\s*["']([^"']{8,})["']""")
+_PLACEHOLDER = re.compile(
+    r"(?i)^(x{4,}|\*+|\.+|change|example|placeholder|your|dummy|sample|test|todo"
+    r"|redacted|none|null|<|\$\{|\{\{|%)")
+
+# (issue label, Annex A control, pattern, redact matched value?)
+RULES: list[tuple[str, str, re.Pattern, bool]] = [
+    ("hardcoded secret", "A.5.17 Authentication information", _SECRET, True),
+    ("AWS access key ID", "A.5.17 Authentication information",
+     re.compile(r"\bAKIA[0-9A-Z]{16}\b"), True),
+    ("private key material", "A.5.17 Authentication information",
+     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), False),
+    ("weak hash (MD5/SHA-1)", "A.8.24 Use of cryptography",
+     re.compile(r"""(?ix)(hashlib\.(md5|sha1)\b
+                    |createHash\(\s*["'](md5|sha1)["']
+                    |MessageDigest\.getInstance\(\s*["'](md5|sha-?1)
+                    |Digest::(MD5|SHA1)\b)"""), False),
+    ("ECB cipher mode", "A.8.24 Use of cryptography",
+     re.compile(r"""(MODE_ECB|["'/]ECB["'/])"""), False),
+    ("TLS verification disabled", "A.8.21 Security of network services",
+     re.compile(r"""(?ix)(verify\s*=\s*False
+                    |rejectUnauthorized\s*:\s*false
+                    |InsecureSkipVerify\s*[:=]\s*true
+                    |NODE_TLS_REJECT_UNAUTHORIZED\W{0,3}0
+                    |sslmode=disable
+                    |SSL_VERIFYPEER\W{1,4}(false|0))"""), False),
+]
+_DEBUG_TRUE = re.compile(r"^\s*DEBUG\s*=\s*True\b")  # Django settings*.py only
+
+
+@dataclass
+class IsmsFinding:
+    file: str      # path relative to scan root
+    line: int      # 1-indexed
+    issue: str
+    control: str   # ISO/IEC 27001:2022 Annex A
+    evidence: str  # excerpt, secrets redacted
+
+
+@dataclass
+class IsmsResult:
+    findings: list[IsmsFinding] = field(default_factory=list)
+    files_scanned: int = 0
+
+
+def _excerpt(line: str, redact: str | None) -> str:
+    text = line.strip()
+    if redact:
+        text = text.replace(redact, "…")  # never reproduce the value
+    return text[:80].replace("|", "\\|").replace("`", "'")
+
+
+def check(root: str | Path) -> IsmsResult:
+    root = Path(root)
+    result = IsmsResult()
+    for p in root.rglob("*"):
+        if not p.is_file() or any(part in SKIP_DIRS for part in p.parts):
+            continue
+        name = p.name.lower()
+        rel = p.relative_to(root).as_posix()
+
+        if name == ".env" or (name.startswith(".env.") and not _ENV_OK.search(name)):
+            text = p.read_text(errors="replace")
+            if "=" in text:
+                result.findings.append(IsmsFinding(
+                    rel, 1, "environment secrets file committed",
+                    "A.5.17 Authentication information", f"non-empty {p.name} in repository"))
+            result.files_scanned += 1
+            continue
+
+        if p.suffix.lower() not in SOURCE_EXTS or name in SKIP_NAMES or ".min." in name:
+            continue
+        result.files_scanned += 1
+        is_settings = name.startswith("settings") and p.suffix == ".py"
+        for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+            for issue, control, rx, redact in RULES:
+                if m := rx.search(line):
+                    if issue == "hardcoded secret" and _PLACEHOLDER.match(m.group(2)):
+                        continue
+                    value = (m.group(2) if issue == "hardcoded secret" else m.group(0)) \
+                        if redact else None
+                    result.findings.append(
+                        IsmsFinding(rel, n, issue, control, _excerpt(line, value)))
+            if is_settings and _DEBUG_TRUE.match(line):
+                result.findings.append(IsmsFinding(
+                    rel, n, "debug enabled in settings",
+                    "A.8.9 Configuration management", _excerpt(line, None)))
+    return result

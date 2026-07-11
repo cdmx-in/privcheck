@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 
+from .isms import IsmsResult
 from .languages import REQUIRED, LanguageResult
 from .notice import NoticeResult
 from .pii import Finding
@@ -21,12 +22,13 @@ DISCLAIMER = (
 
 def render(root: str, profile: str, findings: list[Finding], sources: list[str],
            notices: list[NoticeResult], languages: LanguageResult,
+           isms: IsmsResult | None = None,
            generated_at: str | None = None) -> str:
     ts = generated_at or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
-        f"# Privacy Evidence Pack — `{root}`",
+        f"# Compliance Evidence Pack — `{root}`",
         "",
-        f"Profile: **{profile.upper()}** · Generated: {ts} · Tool: privcheck v0.1.0",
+        f"Profile: **{profile.upper()}** · Generated: {ts} · Tool: privcheck v0.2.0",
         "",
         DISCLAIMER,
         "",
@@ -75,6 +77,26 @@ def render(root: str, profile: str, findings: list[Finding], sources: list[str],
         lines.append(f"- {languages.note}")
     if languages.verdict == "NOT-DETERMINABLE":
         nd_bucket.append(f"Check 3: {languages.note}")
+
+    if isms is not None:
+        lines += ["", "## Check 4 — Security-Control Evidence (ISO/IEC 27001:2022 Annex A)", ""]
+        if isms.findings:
+            lines += ["| Location | Issue | Annex A control | Evidence |", "|---|---|---|---|"]
+            lines += [f"| `{f.file}:{f.line}` | {f.issue} | {f.control} | `{f.evidence}` |"
+                      for f in isms.findings]
+            lines += ["", f"{len(isms.findings)} control-deviation finding(s) across "
+                          f"{len({f.file for f in isms.findings})} file(s); "
+                          f"{isms.files_scanned} source file(s) scanned. Secret values are redacted."]
+        elif isms.files_scanned:
+            lines += [f"No control-deviation patterns detected in {isms.files_scanned} "
+                      "scanned source file(s)."]
+        else:
+            lines += ["**NOT-DETERMINABLE** — no scannable source files found."]
+        lines += ["", "- ISMS conformity is organizational (policies, processes, audits) and "
+                      "cannot be determined from code. This check reports code-level control "
+                      "deviations only; absence of findings is not conformity."]
+        nd_bucket.append("Check 4: ISMS conformity beyond code-level control deviations "
+                         "(policies, processes, audits) is not determinable from code.")
 
     lines += ["", "## Not Determinable From Code", ""]
     lines += [f"- {item}" for item in nd_bucket] if nd_bucket else \

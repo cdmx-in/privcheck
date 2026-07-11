@@ -2,7 +2,7 @@
 import textwrap
 from pathlib import Path
 
-from . import languages, notice, pii, report
+from . import isms, languages, notice, pii, report
 
 
 def _write(tmp: Path, rel: str, text: str) -> Path:
@@ -101,12 +101,46 @@ def test_notice_degrades_to_not_determinable(tmp_path):
     assert r[0].verdict == "NOT-DETERMINABLE" and r[0].file == "signup.html"
 
 
+def test_isms_check(tmp_path):
+    _write(tmp_path, "app/config.py", """\
+        password = "hunter2hunter2"
+        db_password = os.environ["DB_PASSWORD"]
+        api_key = "example-not-real"
+    """)
+    _write(tmp_path, "app/util.js", """\
+        const h = crypto.createHash('md5');
+        fetch(url, { rejectUnauthorized: false });
+    """)
+    _write(tmp_path, ".env", "SECRET=abc\n")
+    _write(tmp_path, ".env.example", "SECRET=\n")
+    _write(tmp_path, "settings.py", "DEBUG = True\n")
+    r = isms.check(tmp_path)
+    got = {(f.file, f.issue) for f in r.findings}
+    assert ("app/config.py", "hardcoded secret") in got
+    assert ("app/util.js", "weak hash (MD5/SHA-1)") in got
+    assert ("app/util.js", "TLS verification disabled") in got
+    assert (".env", "environment secrets file committed") in got
+    assert ("settings.py", "debug enabled in settings") in got
+    # placeholder value and env lookup must not flag; secret value never reproduced
+    assert not any("example-not-real" in f.evidence for f in r.findings)
+    assert not any("hunter2" in f.evidence for f in r.findings)
+    assert not any(f.file == ".env.example" for f in r.findings)
+    assert sum(1 for f in r.findings if f.file == "app/config.py") == 1
+    assert all(f.control.startswith("A.") for f in r.findings)
+
+
 def test_report_renders(tmp_path):
     findings = [pii.Finding("a.prisma", 3, "email", "contact", "prisma")]
     langs = languages.LanguageResult("FAIL", present=["en"], missing=["hi"], evidence=["locales"])
     notices = notice.check([], tmp_path, "dpdpa")
-    pack = report.render("/repo", "dpdpa", findings, ["prisma"], notices, langs)
+    controls = isms.IsmsResult(
+        [isms.IsmsFinding("cfg.py", 7, "hardcoded secret",
+                          "A.5.17 Authentication information", 'password = "…"')], 4)
+    pack = report.render("/repo", "dpdpa", findings, ["prisma"], notices, langs, controls)
     assert "`a.prisma:3`" in pack
     assert "NOT-DETERMINABLE" in pack
     assert "not legal advice" in pack
     assert "hi (Hindi)" in pack
+    assert "`cfg.py:7`" in pack
+    assert "A.5.17" in pack
+    assert "absence of findings is not conformity" in pack

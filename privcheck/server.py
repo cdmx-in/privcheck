@@ -12,23 +12,25 @@ import sys
 from pathlib import Path
 
 try:
-    from . import languages, notice, pii, report
+    from . import isms, languages, notice, pii, report
 except ImportError:  # run as a plain script (e.g. by the plugin manifest)
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from privcheck import languages, notice, pii, report  # type: ignore
+    from privcheck import isms, languages, notice, pii, report  # type: ignore
 
 SERVER_NAME = "privcheck"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "0.2.0"
 DEFAULT_PROTOCOL = "2025-06-18"
 
 TOOLS = [{
     "name": "privcheck_scan",
     "description": (
-        "Scan a codebase and produce a privacy-law evidence pack: a personal-data "
+        "Scan a codebase and produce a compliance evidence pack: a personal-data "
         "INVENTORY (Prisma/TypeORM/SQL/OpenAPI, file:line cited), a consent-notice "
-        "itemization check (DPDPA Rule 3 / GDPR Art. 13), and a DPDPA notice-language "
-        "coverage check. Verdicts are PASS/FAIL/NOT-DETERMINABLE/NOT-APPLICABLE — "
-        "findings, never legal advice."
+        "itemization check (DPDPA Rule 3 / GDPR Art. 13), a DPDPA notice-language "
+        "coverage check, and security-control evidence mapped to ISO/IEC 27001:2022 "
+        "Annex A (hardcoded secrets, weak crypto, disabled TLS verification). "
+        "Verdicts are PASS/FAIL/NOT-DETERMINABLE/NOT-APPLICABLE — findings, never "
+        "legal advice."
     ),
     "inputSchema": {
         "type": "object",
@@ -67,12 +69,14 @@ def _scan(args: dict) -> dict:
     findings, sources = pii.scan(root)
     notices = notice.check(templates, root, profile, local_only=local_only)
     langs = languages.check(root, profile)
-    pack = report.render(str(root), profile, findings, sources, notices, langs)
+    controls = isms.check(root)
+    pack = report.render(str(root), profile, findings, sources, notices, langs, controls)
     return {
         "pack_markdown": pack,
         "inventory": [vars(f) for f in findings],
         "notice_results": [vars(n) for n in notices],
         "language_result": vars(langs),
+        "isms_findings": [vars(f) for f in controls.findings],
     }
 
 

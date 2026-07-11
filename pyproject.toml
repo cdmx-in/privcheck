@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "privcheck"
-version = "0.1.0"
-description = "Code-grounded privacy-law evidence packs — scans a codebase and emits citable PASS/FAIL/NOT-DETERMINABLE findings for DPDPA/GDPR checks, every claim pinned to file:line."
+version = "0.2.0"
+description = "Code-grounded compliance evidence packs — scans a codebase and emits citable PASS/FAIL/NOT-DETERMINABLE findings for DPDPA/GDPR privacy checks and ISO 27001 security-control evidence, every claim pinned to file:line."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
 authors = [{ name = "Codemax IT Solutions Pvt. Ltd.", email = "licensing@cdmx.in" }]
-keywords = ["dpdpa", "gdpr", "privacy", "compliance", "evidence", "mcp", "pii"]
+keywords = ["dpdpa", "gdpr", "iso27001", "isms", "privacy", "compliance", "evidence", "mcp", "pii"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
