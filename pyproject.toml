@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "privacy-evidence"
+version = "0.1.0"
+description = "Code-grounded privacy-law evidence packs — scans a codebase and emits citable PASS/FAIL/NOT-DETERMINABLE findings for DPDPA/GDPR checks, every claim pinned to file:line."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [{ name = "Codemax IT Solutions Pvt. Ltd.", email = "licensing@cdmx.in" }]
+keywords = ["dpdpa", "gdpr", "privacy", "compliance", "evidence", "mcp", "pii"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Topic :: Security",
+  "Programming Language :: Python :: 3",
+]
+dependencies = []  # core scanner is stdlib-only; Check 2 needs the [llm] extra
+
+[project.optional-dependencies]
+llm = ["anthropic"]  # consent-notice classification (Check 2) via the Claude API
+
+[project.urls]
+Homepage = "https://github.com/cdmx-in/privacy-evidence"
+Repository = "https://github.com/cdmx-in/privacy-evidence"
+
+[project.scripts]
+privacy-evidence = "privacy_evidence.cli:main"
+privacy-evidence-mcp = "privacy_evidence.server:main"
+
+[tool.setuptools]
+packages = ["privacy_evidence"]
