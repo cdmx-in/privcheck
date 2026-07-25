@@ -21,11 +21,17 @@
   categories (ifsc, upi, cvv, iban, imei, caste, bank+account, blood+group, …).
 - Per-category summary in Check 1, with a GDPR Art. 9 note when
   health-biometric fields are present.
+- **"default secret fallback" rule**: catches `process.env.JWT_SECRET ||
+  'your-secret-key'` — a placeholder used as the runtime default is the bug.
 - `PRIVCHECK_MODEL` env var to override the Check 2 model.
 - Runnable demo in `examples/` with its generated evidence pack.
 - Test workflow on push/PR (ubuntu/windows × Python 3.10/3.12).
 
 ### Fixed
+- Check 4 precision (validated on a real codebase): advice-like patterns
+  (TLS/crypto/config) inside comment lines no longer flag; generic
+  secret-named assignments in test files are treated as fixtures (vendor
+  tokens still flag everywhere — a real key in a test is still a leak).
 - Single-line `CREATE TABLE (...);` no longer poisons SQL scanner state.
 - Skipped directories (`node_modules`, …) are pruned before descent instead
   of walked and filtered — large JS repos scan dramatically faster.

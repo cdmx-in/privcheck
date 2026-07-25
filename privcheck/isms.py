@@ -74,8 +74,21 @@ RULES: list[tuple[str, str, re.Pattern, bool]] = [
                     |NODE_TLS_REJECT_UNAUTHORIZED\W{0,3}0
                     |sslmode=disable
                     |SSL_VERIFYPEER\W{1,4}(false|0))"""), False),
+    # env-var lookup falling back to a literal default secret (the classic
+    # `process.env.JWT_SECRET || 'your-secret-key'`) — the placeholder filter
+    # doesn't apply here: a placeholder USED as the runtime default is the bug
+    ("default secret fallback", "A.5.17 Authentication information",
+     re.compile(r"""(?ix)\benv(?:\.|\[["'])\w*(secret|token|key|passw)\w*(?:["'\]])?
+                    \s*(?:\|\||\?\?)\s*["'][^"']{6,}["']"""), True),
 ]
 _DEBUG_TRUE = re.compile(r"^\s*DEBUG\s*=\s*True\b")  # Django settings*.py only
+# comment leaders — advice-like patterns (TLS/crypto/config) in comments are
+# docs, not deviations; secrets stay flagged even in comments (commented-out
+# creds are still a leak)
+_COMMENT = re.compile(r"^\s*(#|//|--|\*|<!--|;)")
+# generic secret-named assignments in test code are fixtures, not leaks;
+# fixed-prefix vendor tokens still flag everywhere (a real key in a test IS a leak)
+_TEST_PATH = re.compile(r"(?i)(^|/)(tests?|__tests__|fixtures)/|\.(test|spec)\.|(^|/)test_|_test\.")
 
 
 @dataclass
@@ -122,10 +135,16 @@ def check(root: str | Path) -> IsmsResult:
             continue
         result.files_scanned += 1
         is_settings = name.startswith("settings") and p.suffix == ".py"
+        is_test = bool(_TEST_PATH.search(rel))
         for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
             if "privcheck-ignore" in line:
                 continue
+            in_comment = bool(_COMMENT.match(line))
             for issue, control, rx, redact in RULES:
+                if in_comment and not redact:
+                    continue  # advice patterns in comments are docs, not code
+                if issue == "hardcoded secret" and is_test:
+                    continue  # test fixtures; vendor-token rules still apply
                 if m := rx.search(line):
                     if issue == "hardcoded secret" and _PLACEHOLDER.match(m.group(2)):
                         continue

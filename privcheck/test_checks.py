@@ -25,6 +25,10 @@ def test_classify_tokens():
     assert pii.classify("creditCardNumber") == "financial"
     assert pii.classify("blood_group") == "health-biometric"
     assert pii.classify("maritalStatus") == "demographics"
+    assert pii.classify("avatarUrl") == "identity"
+    assert pii.classify("googleId") == "identity"
+    assert pii.classify("userAgent") == "network-identifier"
+    assert pii.classify("password") == "credential"
     # non-PII must not flag
     assert pii.classify("company") is None       # contains "pan" as substring only
     assert pii.classify("name") is None          # bare name is too noisy
@@ -167,6 +171,23 @@ def test_isms_check(tmp_path):
     assert not any(f.file == ".env.example" for f in r.findings)
     assert sum(1 for f in r.findings if f.file == "app/config.py") == 1
     assert all(f.control.startswith("A.") for f in r.findings)
+
+
+def test_isms_precision(tmp_path):
+    # advice patterns in comments are docs, not deviations
+    _write(tmp_path, "docker-compose.yml", "# do NOT use NODE_TLS_REJECT_UNAUTHORIZED=0\n")
+    # generic secrets in test files are fixtures; vendor tokens still flag there
+    _write(tmp_path, "src/auth.test.ts", textwrap.dedent("""\
+        const password = "P@ssw0rd@123";
+        const key = "AIza""" + "A" * 35 + '";\n'))
+    # env fallback to a literal default secret is the bug, placeholder or not
+    _write(tmp_path, "src/config.js",
+           "const secret = process.env.JWT_SECRET || 'your-secret-key';\n")
+    got = {(f.file, f.issue) for f in isms.check(tmp_path).findings}
+    assert ("docker-compose.yml", "TLS verification disabled") not in got
+    assert ("src/auth.test.ts", "hardcoded secret") not in got
+    assert ("src/auth.test.ts", "Google API key") in got
+    assert ("src/config.js", "default secret fallback") in got
 
 
 def test_sql_single_line_create_does_not_leak(tmp_path):

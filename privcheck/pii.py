@@ -33,6 +33,7 @@ TOKEN_CATEGORIES = {
     "msisdn": "contact", "imei": "network-identifier",
     "nationality": "demographics", "marital": "demographics",
     "religion": "demographics", "caste": "demographics",
+    "avatar": "identity", "password": "credential",
 }
 # pairs that flag only in combination (avoids "pan" in "company", bare "name")
 PAIR_CATEGORIES = {
@@ -45,6 +46,9 @@ PAIR_CATEGORIES = {
     ("bank", "account"): "financial", ("credit", "card"): "financial",
     ("card", "number"): "financial", ("blood", "group"): "health-biometric",
     ("national", "id"): "government-id", ("mac", "address"): "network-identifier",
+    ("user", "agent"): "network-identifier",
+    ("google", "id"): "identity", ("facebook", "id"): "identity",
+    ("github", "id"): "identity", ("oauth", "id"): "identity",
 }
 
 _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
