@@ -1,0 +1,22 @@
+openapi: 3.0.3
+info:
+  title: DemoPay API (fictional)
+  version: 0.1.0
+paths:
+  /v1/payers:
+    post:
+      summary: Register a payer
+      responses:
+        "201":
+          description: created
+components:
+  schemas:
+    Payer:
+      type: object
+      properties:
+        email:
+          type: string
+        upiId:
+          type: string
+        plan:
+          type: string

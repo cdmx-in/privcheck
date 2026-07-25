@@ -11,10 +11,11 @@ Requires `pip install privcheck[llm]` and Anthropic credentials
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MODEL = "claude-opus-4-8"
+MODEL = os.environ.get("PRIVCHECK_MODEL", "claude-opus-4-8")
 MAX_TEMPLATE_CHARS = 60_000  # per template; larger files are truncated with a note
 
 RUBRICS = {

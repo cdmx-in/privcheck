@@ -1,0 +1,15 @@
+// Fictional Indian SaaS backend — deliberately non-compliant demo data model.
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            Int      @id @default(autoincrement())
+  email         String   @unique
+  phone         String
+  aadhaarNumber String
+  fullName      String
+  planTier      String   @default("free")
+  createdAt     DateTime @default(now())
+}

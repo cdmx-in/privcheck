@@ -1,8 +1,9 @@
 """Smallest checks that fail if the scanners break. Run: python -m pytest -q"""
+import json
 import textwrap
 from pathlib import Path
 
-from . import isms, languages, notice, pii, report
+from . import cli, isms, languages, notice, pii, report, server
 
 
 def _write(tmp: Path, rel: str, text: str) -> Path:
@@ -20,6 +21,10 @@ def test_classify_tokens():
     assert pii.classify("firstName") == "identity"
     assert pii.classify("date_of_birth") == "demographics"
     assert pii.classify("ipAddress") == "network-identifier"
+    assert pii.classify("ifsc_code") == "financial"
+    assert pii.classify("creditCardNumber") == "financial"
+    assert pii.classify("blood_group") == "health-biometric"
+    assert pii.classify("maritalStatus") == "demographics"
     # non-PII must not flag
     assert pii.classify("company") is None       # contains "pan" as substring only
     assert pii.classify("name") is None          # bare name is too noisy
@@ -75,6 +80,38 @@ def test_scan_prisma_sql_openapi_typeorm(tmp_path):
     assert all(f.line > 0 and f.file for f in findings)
 
 
+def test_scan_new_stacks(tmp_path):
+    _write(tmp_path, "app/models.py", """\
+        class User(models.Model):
+            email = models.EmailField()
+            bio = models.TextField()
+    """)
+    _write(tmp_path, "db/orm.py", """\
+        class User(Base):
+            phone = Column(String)
+    """)
+    _write(tmp_path, "src/user.js", """\
+        const userSchema = new Schema({
+          aadhaar: { type: String },
+          note: String,
+        });
+    """)
+    _write(tmp_path, "schema.graphql", """\
+        type User {
+          email: String!
+          score: Int
+        }
+    """)
+    findings, sources = pii.scan(tmp_path)
+    got = {(f.field, f.source) for f in findings}
+    assert ("email", "django") in got
+    assert ("phone", "sqlalchemy") in got
+    assert ("aadhaar", "mongoose") in got
+    assert ("email", "graphql") in got
+    assert not any(f.field in ("bio", "note", "score") for f in findings)
+    assert {"django", "graphql", "mongoose", "sqlalchemy"} <= set(sources)
+
+
 def test_language_check(tmp_path):
     loc = tmp_path / "locales"
     loc.mkdir()
@@ -111,6 +148,7 @@ def test_isms_check(tmp_path):
         const h = crypto.createHash('md5');
         fetch(url, { rejectUnauthorized: false });
     """)
+    _write(tmp_path, "app/deploy.sh", 'curl -H "Authorization: token ghp_' + "a" * 36 + '"\n')
     _write(tmp_path, ".env", "SECRET=abc\n")
     _write(tmp_path, ".env.example", "SECRET=\n")
     _write(tmp_path, "settings.py", "DEBUG = True\n")
@@ -120,6 +158,8 @@ def test_isms_check(tmp_path):
     assert ("app/util.js", "weak hash (MD5/SHA-1)") in got
     assert ("app/util.js", "TLS verification disabled") in got
     assert (".env", "environment secrets file committed") in got
+    assert ("app/deploy.sh", "GitHub token") in got
+    assert not any("ghp_" in f.evidence for f in r.findings)  # token value redacted
     assert ("settings.py", "debug enabled in settings") in got
     # placeholder value and env lookup must not flag; secret value never reproduced
     assert not any("example-not-real" in f.evidence for f in r.findings)
@@ -127,6 +167,95 @@ def test_isms_check(tmp_path):
     assert not any(f.file == ".env.example" for f in r.findings)
     assert sum(1 for f in r.findings if f.file == "app/config.py") == 1
     assert all(f.control.startswith("A.") for f in r.findings)
+
+
+def test_sql_single_line_create_does_not_leak(tmp_path):
+    _write(tmp_path, "m.sql", """\
+        CREATE TABLE t (id INT);
+        -- email: contact us at support@example.com
+        email_subject VARCHAR(200)
+    """)
+    findings, _ = pii.scan(tmp_path)
+    # nothing after a self-closing CREATE TABLE may be scanned as a column
+    assert findings == []
+
+
+def test_ignore_marker(tmp_path):
+    _write(tmp_path, "prisma/schema.prisma", """\
+        model User {
+          email String // privcheck-ignore: test fixture
+        }
+    """)
+    _write(tmp_path, "cfg.py", 'password = "hunter2hunter2"  # privcheck-ignore\n')
+    findings, _ = pii.scan(tmp_path)
+    assert findings == []
+    assert isms.check(tmp_path).findings == []
+
+
+def test_cli_smoke(tmp_path, capsys):
+    _write(tmp_path, "cfg.py", 'password = "hunter2hunter2"\n')
+    assert cli.main(["scan", str(tmp_path), "--local-only"]) == 0
+    assert "Evidence Pack" in capsys.readouterr().out
+    # --fail-on findings gates on the isms finding; json output is parseable
+    assert cli.main(["scan", str(tmp_path), "--local-only",
+                     "--format", "json", "--fail-on", "findings"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["isms_findings"][0]["issue"] == "hardcoded secret"
+    # clean tree passes the gate
+    assert cli.main(["scan", str(tmp_path / "empty" ), "--local-only"]) == 2  # not a dir
+    (tmp_path / "empty").mkdir()
+    assert cli.main(["scan", str(tmp_path / "empty"), "--local-only",
+                     "--fail-on", "findings"]) == 0
+    capsys.readouterr()
+
+
+def test_server_smoke(tmp_path):
+    init = server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert init["result"]["serverInfo"]["name"] == "privcheck"
+    _write(tmp_path, "cfg.py", 'password = "hunter2hunter2"\n')
+    resp = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                          "params": {"name": "privcheck_scan",
+                                     "arguments": {"root": str(tmp_path), "local_only": True}}})
+    sc = resp["result"]["structuredContent"]
+    assert sc["isms_findings"] and "Evidence Pack" in sc["pack_markdown"]
+
+
+def test_baseline_lifecycle(tmp_path, capsys):
+    _write(tmp_path, "cfg.py", 'password = "hunter2hunter2"\n')
+    bl = tmp_path / "known.json"
+    args = ["scan", str(tmp_path), "--local-only", "--baseline", str(bl),
+            "--fail-on", "findings"]
+    # missing baseline: written, and --fail-on is disarmed for this run
+    assert cli.main(args) == 0
+    assert "wrote baseline" in capsys.readouterr().err
+    assert ["isms", "cfg.py", "hardcoded secret"] in json.loads(bl.read_text())["findings"]
+    # existing baseline: known finding suppressed, gate passes
+    assert cli.main(args) == 0
+    assert "suppressed 1 known finding(s)" in capsys.readouterr().err
+    # a NEW finding is not in the baseline -> gate fires
+    _write(tmp_path, "new.py", 'api_key = "sk_live_abcdefghij123"\n')
+    assert cli.main(args) == 1
+    capsys.readouterr()
+
+
+def test_pyproject_config(tmp_path, capsys):
+    import sys
+    if sys.version_info < (3, 11):
+        return  # no tomllib on 3.10 — cli skips config silently there
+    _write(tmp_path, "cfg.py", 'password = "hunter2hunter2"\n')
+    _write(tmp_path, "vendor/lib.py", 'password = "hunter2hunter2"\n')
+    _write(tmp_path, "pyproject.toml", """\
+        [tool.privcheck]
+        exclude = ["vendor"]
+        fail_on = "findings"
+    """)
+    # config exclude drops the vendor finding; config fail_on gates the rest
+    assert cli.main(["scan", str(tmp_path), "--local-only", "--format", "json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert {f["file"] for f in data["isms_findings"]} == {"cfg.py"}
+    # explicit CLI flag overrides config: no check FAILs, so "fail" passes
+    assert cli.main(["scan", str(tmp_path), "--local-only", "--fail-on", "fail"]) == 0
+    capsys.readouterr()
 
 
 def test_report_renders(tmp_path):

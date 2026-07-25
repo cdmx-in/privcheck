@@ -12,13 +12,13 @@ import sys
 from pathlib import Path
 
 try:
-    from . import isms, languages, notice, pii, report
+    from . import __version__, isms, languages, notice, pii, report
 except ImportError:  # run as a plain script (e.g. by the plugin manifest)
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from privcheck import isms, languages, notice, pii, report  # type: ignore
+    from privcheck import __version__, isms, languages, notice, pii, report  # type: ignore
 
 SERVER_NAME = "privcheck"
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = __version__
 DEFAULT_PROTOCOL = "2025-06-18"
 
 TOOLS = [{
@@ -42,6 +42,8 @@ TOOLS = [{
                                   "description": "glob (relative to root) of consent/signup templates"},
             "local_only": {"type": "boolean",
                            "description": "if true, never send template text to the Anthropic API"},
+            "exclude": {"type": "array", "items": {"type": "string"},
+                        "description": "extra directory names to skip while scanning"},
         },
         "required": ["root"],
         "additionalProperties": False,
@@ -66,18 +68,18 @@ def _scan(args: dict) -> dict:
     templates: list[Path] = []
     if glob := args.get("consent_templates"):
         templates = sorted(p for p in root.glob(glob) if p.is_file())
-    findings, sources = pii.scan(root)
-    notices = notice.check(templates, root, profile, local_only=local_only)
-    langs = languages.check(root, profile)
-    controls = isms.check(root)
+    # the server is long-lived, so excludes must not leak into later calls
+    added = set(args.get("exclude") or []) - pii.SKIP_DIRS
+    pii.SKIP_DIRS |= added
+    try:
+        findings, sources = pii.scan(root)
+        notices = notice.check(templates, root, profile, local_only=local_only)
+        langs = languages.check(root, profile)
+        controls = isms.check(root)
+    finally:
+        pii.SKIP_DIRS -= added
     pack = report.render(str(root), profile, findings, sources, notices, langs, controls)
-    return {
-        "pack_markdown": pack,
-        "inventory": [vars(f) for f in findings],
-        "notice_results": [vars(n) for n in notices],
-        "language_result": vars(langs),
-        "isms_findings": [vars(f) for f in controls.findings],
-    }
+    return report.payload(pack, findings, notices, langs, controls)
 
 
 def handle(req):

@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .pii import SKIP_DIRS
+from .pii import SKIP_DIRS, walk_files
 
 SOURCE_EXTS = {
     ".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".rb", ".php", ".cs",
@@ -41,6 +41,23 @@ RULES: list[tuple[str, str, re.Pattern, bool]] = [
     ("hardcoded secret", "A.5.17 Authentication information", _SECRET, True),
     ("AWS access key ID", "A.5.17 Authentication information",
      re.compile(r"\bAKIA[0-9A-Z]{16}\b"), True),
+    # fixed-prefix vendor tokens (formats per gitleaks/vendor docs) — near-zero FP
+    ("GitHub token", "A.5.17 Authentication information",
+     re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[0-9A-Za-z_]{82})\b"), True),
+    ("GitLab personal access token", "A.5.17 Authentication information",
+     re.compile(r"\bglpat-[0-9a-zA-Z_-]{20}"), True),
+    ("Slack token", "A.5.17 Authentication information",
+     re.compile(r"\bxox[baprse]-[0-9A-Za-z-]{10,}"), True),
+    ("Stripe secret key", "A.5.17 Authentication information",
+     re.compile(r"\b(?:sk|rk)_(?:live|test)_[a-zA-Z0-9]{10,}\b"), True),
+    ("Google API key", "A.5.17 Authentication information",
+     re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), True),
+    ("OpenAI API key", "A.5.17 Authentication information",
+     re.compile(r"\bsk-[A-Za-z0-9_-]*T3BlbkFJ[A-Za-z0-9_-]*"), True),  # T3BlbkFJ = b64("OpenAI")
+    ("Anthropic API key", "A.5.17 Authentication information",
+     re.compile(r"\bsk-ant-[a-zA-Z0-9_-]{20,}"), True),
+    ("npm access token", "A.5.17 Authentication information",
+     re.compile(r"\bnpm_[A-Za-z0-9]{36}\b"), True),
     ("private key material", "A.5.17 Authentication information",
      re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), False),
     ("weak hash (MD5/SHA-1)", "A.8.24 Use of cryptography",
@@ -86,9 +103,9 @@ def _excerpt(line: str, redact: str | None) -> str:
 def check(root: str | Path) -> IsmsResult:
     root = Path(root)
     result = IsmsResult()
-    for p in root.rglob("*"):
-        if not p.is_file() or any(part in SKIP_DIRS for part in p.parts):
-            continue
+    for p in walk_files(root):
+        if p.stat().st_size > 1_000_000:
+            continue  # ponytail: >1 MB is bundled/generated output, not evidence
         name = p.name.lower()
         rel = p.relative_to(root).as_posix()
 
@@ -106,6 +123,8 @@ def check(root: str | Path) -> IsmsResult:
         result.files_scanned += 1
         is_settings = name.startswith("settings") and p.suffix == ".py"
         for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+            if "privcheck-ignore" in line:
+                continue
             for issue, control, rx, redact in RULES:
                 if m := rx.search(line):
                     if issue == "hardcoded secret" and _PLACEHOLDER.match(m.group(2)):

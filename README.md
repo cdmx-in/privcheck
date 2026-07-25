@@ -48,6 +48,30 @@ That creates `evidence-pack.md` — open it in any text editor or on GitHub.
 - `--consent-templates "templates/**/*.html"` — tell privcheck where your
   consent/signup pages are (it won't find them on its own)
 - `--local-only` — guarantees nothing leaves your machine
+- `--exclude vendor` — skip a directory name everywhere (repeatable);
+  `node_modules`, `.git`, build output etc. are always skipped
+- `--format json` — machine-readable output (same structure the MCP server
+  returns); `--format html` — a self-contained page you can hand to a lawyer
+  or auditor
+- `--fail-on fail` — exit non-zero when any check FAILs, so CI can gate on it
+  (`--fail-on findings` also fails on any inventory or security finding)
+- `--baseline privcheck-baseline.json` — first run records existing findings;
+  later runs suppress them so `--fail-on findings` gates only on *new* ones
+  (refresh with `--update-baseline`)
+
+To silence a false positive, add `privcheck-ignore` in a comment on that line —
+it will be skipped by the scanners.
+
+Options can also live in the scanned project's `pyproject.toml` (explicit CLI
+flags win):
+
+```toml
+[tool.privcheck]
+profile = "dpdpa"
+exclude = ["vendor"]
+fail_on = "findings"
+baseline = "privcheck-baseline.json"
+```
 
 **Privacy note:** the consent-notice check (Check 2) sends your template text
 to Anthropic's Claude AI for classification, and needs an API key
@@ -63,9 +87,11 @@ privcheck also works as a Claude Code plugin — the included MCP server
 ## For developers
 
 Built on the same idea as [vaporcheck](https://github.com/cdmx-in/vaporcheck):
-verify claims against reality, never generate advice. Supported stack in v0:
-Prisma, TypeORM, SQL migrations, and OpenAPI specs — anything else returns
-NOT-DETERMINABLE. Check 4 is regex-based control-deviation evidence mapped to
+verify claims against reality, never generate advice. Supported stacks:
+Prisma, TypeORM, SQL migrations, OpenAPI specs, Django models, SQLAlchemy
+models, Mongoose schemas, and GraphQL SDL — anything else returns
+NOT-DETERMINABLE. A runnable demo lives in [examples/](examples/), with the
+evidence pack it produces. Check 4 is regex-based control-deviation evidence mapped to
 ISO/IEC 27001:2022 Annex A; it never claims ISMS conformity (that's
 organizational, not code).
 
