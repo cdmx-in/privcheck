@@ -10,6 +10,7 @@ GDPR has no enumerated language list → NOT-APPLICABLE under --profile gdpr.
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,14 +57,17 @@ def check(root: str | Path, profile: str = "dpdpa") -> LanguageResult:
     root = Path(root)
     found: set[str] = set()
     evidence: list[str] = []
-    for p in root.rglob("*"):
-        if not p.is_dir() or any(part in SKIP_DIRS for part in p.parts):
-            continue
-        if p.name.lower() in _LOCALE_DIR_NAMES:
-            codes = _codes_in(p) & set(REQUIRED)
-            if codes:
-                found |= codes
-                evidence.append(p.relative_to(root).as_posix())
+    # os.walk with pruning: skips node_modules etc. without descending, and only
+    # directories *below* root are tested (root's own parents may be named "build")
+    for dirpath, dirnames, _ in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for d in dirnames:
+            if d.lower() in _LOCALE_DIR_NAMES:
+                p = Path(dirpath) / d
+                codes = _codes_in(p) & set(REQUIRED)
+                if codes:
+                    found |= codes
+                    evidence.append(p.relative_to(root).as_posix())
     if not evidence:
         return LanguageResult("NOT-DETERMINABLE",
                               note="No locale/i18n directories found — notice-language "

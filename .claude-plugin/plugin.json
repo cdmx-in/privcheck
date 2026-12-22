@@ -1,16 +1,16 @@
 {
   "name": "privcheck",
   "displayName": "privcheck",
-  "version": "0.1.0",
-  "description": "Code-grounded privacy-law evidence packs — scans a codebase and emits citable DPDPA/GDPR findings (PII inventory, consent-notice itemization, notice-language coverage), every claim pinned to file:line.",
+  "version": "0.3.0",
+  "description": "Code-grounded compliance evidence packs — scans a codebase and emits citable DPDPA/GDPR privacy findings and ISO 27001 security-control evidence, every claim pinned to file:line.",
   "author": {
     "name": "Codemax IT Solutions Pvt. Ltd.",
     "email": "licensing@cdmx.in"
   },
-  "homepage": "https://github.com/cdmx-in/privcheck",
+  "homepage": "https://cdmx.in",
   "repository": "https://github.com/cdmx-in/privcheck",
   "license": "Apache-2.0",
-  "keywords": ["dpdpa", "gdpr", "privacy", "compliance", "evidence", "mcp"],
+  "keywords": ["dpdpa", "gdpr", "iso27001", "privacy", "compliance", "evidence", "mcp"],
   "mcpServers": {
     "privcheck": {
       "command": "python",

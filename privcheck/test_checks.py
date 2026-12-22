@@ -254,7 +254,7 @@ def test_baseline_lifecycle(tmp_path, capsys):
     assert cli.main(args) == 0
     assert "suppressed 1 known finding(s)" in capsys.readouterr().err
     # a NEW finding is not in the baseline -> gate fires
-    _write(tmp_path, "new.py", 'api_key = "sk_live_abcdefghij123"\n')
+    _write(tmp_path, "new.py", 'api_key = "sk_live_' + 'abcdefghij123"\n')  # split: keeps secret scanners quiet
     assert cli.main(args) == 1
     capsys.readouterr()
 
@@ -294,3 +294,45 @@ def test_report_renders(tmp_path):
     assert "`cfg.py:7`" in pack
     assert "A.5.17" in pack
     assert "absence of findings is not conformity" in pack
+
+
+def test_excerpt_never_leaks_a_secret_from_the_same_line(tmp_path):
+    # a TLS/weak-hash finding on a line that also holds a token must not echo it
+    token = "ghp_" + "a" * 36
+    _write(tmp_path, "a.py", f'requests.get(u, headers={{"Authorization": "Bearer {token}"}}, verify=False)\n'
+                             'password = "hunter2hunter2"; h = hashlib.md5(x)\n')
+    findings = isms.check(tmp_path).findings
+    assert {f.issue for f in findings} >= {"TLS verification disabled", "weak hash (MD5/SHA-1)"}
+    assert not any(token in f.evidence or "hunter2" in f.evidence for f in findings)
+
+
+def test_language_check_ignores_skip_dir_names_above_root(tmp_path):
+    loc = tmp_path / "build" / "app" / "locales"  # "build" is in SKIP_DIRS, but above the root
+    loc.mkdir(parents=True)
+    (loc / "en.json").write_text("{}")
+    assert languages.check(tmp_path / "build" / "app", "dpdpa").present == ["en"]
+    # ...while a skipped dir below the root is still pruned
+    (tmp_path / "build" / "app" / "node_modules" / "x" / "locales").mkdir(parents=True)
+    (tmp_path / "build" / "app" / "node_modules" / "x" / "locales" / "hi.json").write_text("{}")
+    assert languages.check(tmp_path / "build" / "app", "dpdpa").present == ["en"]
+
+
+def test_template_glob_cannot_escape_root(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    _write(root, "templates/ok.html", "<p>ok</p>")
+    _write(tmp_path, "outside/secret.html", "<p>private</p>")
+    assert [p.name for p in notice.find_templates(root, "templates/*.html")] == ["ok.html"]
+    assert notice.find_templates(root, "../outside/*.html") == []
+    assert notice.find_templates(root, str(tmp_path / "outside" / "*.html")) == []  # absolute
+
+
+def test_broken_symlink_and_unreadable_files_do_not_crash(tmp_path):
+    _write(tmp_path, "cfg.py", 'password = "hunter2hunter2"\n')
+    try:
+        (tmp_path / "gone.py").symlink_to(tmp_path / "missing.txt")
+    except OSError:
+        pass  # symlinks need privileges on Windows; the walk filter is what matters
+    assert [f.issue for f in isms.check(tmp_path).findings] == ["hardcoded secret"]
+    assert pii.scan(tmp_path)[0] == []
+    assert pii.read_text(tmp_path / "missing.txt") == ""

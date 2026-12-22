@@ -5,4 +5,6 @@ dist/
 build/
 .venv/
 evidence-pack.md
+!examples/evidence-pack.md
 .pytest_cache/
+.ruff_cache/
