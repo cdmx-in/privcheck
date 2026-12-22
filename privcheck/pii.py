@@ -56,13 +56,29 @@ _CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 SKIP_DIRS = {".git", "node_modules", "dist", "build", ".venv", "venv", "__pycache__", "coverage"}
 
 
+SUPPORTED = ("Prisma, TypeORM entities, SQL migrations, OpenAPI specs, Django models, "
+             "SQLAlchemy models, Mongoose schemas, GraphQL SDL")
+
+
 def walk_files(root: Path):
     # ponytail: os.walk with dirnames pruning so SKIP_DIRS are never descended
     # into — rglob-then-filter still walks all of node_modules.
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        for f in filenames:
-            yield Path(dirpath) / f
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)  # stable report order
+        for f in sorted(filenames):
+            p = Path(dirpath) / f
+            # regular files only: a broken symlink would crash the scan, a FIFO
+            # would hang it, and a link pointing outside root is not this repo
+            if p.is_file() and not p.is_symlink():
+                yield p
+
+
+def read_text(p: Path) -> str:
+    """UTF-8 (not the Windows locale codec); unreadable files scan as empty."""
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def _tokens(identifier: str) -> list[str]:
@@ -107,7 +123,7 @@ _GQL_FIELD = re.compile(r"^\s*(\w+)\s*(?:\([^)]*\))?\s*:")           # inside ty
 
 def _scan_prisma(path: Path, rel: str, out: list[Finding]):
     in_model = False
-    for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+    for n, line in enumerate(read_text(path).splitlines(), 1):
         if "privcheck-ignore" in line:
             continue
         stripped = line.strip()
@@ -124,7 +140,7 @@ def _scan_prisma(path: Path, rel: str, out: list[Finding]):
 
 def _scan_sql(path: Path, rel: str, out: list[Finding]):
     in_create = False
-    for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+    for n, line in enumerate(read_text(path).splitlines(), 1):
         if "privcheck-ignore" in line:
             continue
         upper = line.upper()
@@ -151,7 +167,7 @@ def _scan_openapi(path: Path, rel: str, out: list[Finding]):
     # ponytail: line-scan for property keys instead of parsing YAML (stdlib has
     # no YAML parser). Over-matches non-schema keys in theory; PII-shaped names
     # outside `properties:` are rare enough in spec files.
-    text = path.read_text(errors="replace")
+    text = read_text(path)
     if "openapi" not in text[:2000] and "swagger" not in text[:2000]:
         return
     for n, line in enumerate(text.splitlines(), 1):
@@ -163,7 +179,7 @@ def _scan_openapi(path: Path, rel: str, out: list[Finding]):
 
 
 def _scan_typeorm(path: Path, rel: str, out: list[Finding]):
-    text = path.read_text(errors="replace")
+    text = read_text(path)
     if "@Entity(" not in text:
         return
     for n, line in enumerate(text.splitlines(), 1):
@@ -207,7 +223,7 @@ def _scan_mongoose(text: str, rel: str, out: list[Finding]):
 
 def _scan_graphql(path: Path, rel: str, out: list[Finding]):
     in_type = False
-    for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+    for n, line in enumerate(read_text(path).splitlines(), 1):
         if "privcheck-ignore" in line:
             continue
         stripped = line.strip()
@@ -242,14 +258,14 @@ def scan(root: str | Path) -> tuple[list[Finding], list[str]]:
         elif p.suffix == ".ts" and ".entity." in p.name.lower():
             sources.add("typeorm"); _scan_typeorm(p, rel, findings)
         elif p.suffix == ".py":
-            text = p.read_text(errors="replace")
+            text = read_text(p)
             seen: set[int] = set()  # django wins on lines both scanners match
             if "models.Model" in text:
                 sources.add("django"); _scan_django(text, rel, findings, seen)
             if "Column(" in text or "Mapped[" in text:
                 sources.add("sqlalchemy"); _scan_sqlalchemy(text, rel, findings, seen)
         elif p.suffix in (".js", ".ts"):
-            text = p.read_text(errors="replace")
+            text = read_text(p)
             if "new Schema(" in text or "new mongoose.Schema(" in text:
                 sources.add("mongoose"); _scan_mongoose(text, rel, findings)
         elif p.suffix in (".graphql", ".gql"):

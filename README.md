@@ -1,106 +1,148 @@
-# privcheck
+<div align="center">
 
-**Check how ready your app is for compliance — privacy laws (India's DPDPA,
-Europe's GDPR) and security standards (ISO 27001).**
+# 🛡️ privcheck
 
-Point privcheck at your project and it produces a single report (an "evidence
-pack") that answers four questions:
+**Code-grounded compliance evidence packs for privacy (India DPDPA, GDPR) and security (ISO 27001).**
+Scans your codebase, cites every finding to `file:line`, and says **NOT-DETERMINABLE** when it can't be sure.
 
-1. **What personal data does my app collect?** — It finds fields like names,
-   emails, and phone numbers in your database and API definitions, and lists
-   exactly where each one lives.
-2. **Do my consent notices say what the law requires?** — It compares your
-   signup/consent pages against the DPDPA and GDPR checklists.
-3. **Are my notices available in the required languages?** — DPDPA expects
-   notices in English plus India's 22 official languages; privcheck checks
-   which ones you have.
-4. **Does my code break basic security controls?** — It spots hardcoded
-   passwords and keys, weak encryption, disabled certificate checks, and
-   committed `.env` files, and maps each finding to the ISO 27001 control it
-   touches. (Passwords and keys are never copied into the report.)
+[![Tests](https://img.shields.io/github/actions/workflow/status/cdmx-in/privcheck/test.yml?branch=main&label=tests&logo=github)](https://github.com/cdmx-in/privcheck/actions/workflows/test.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
+![MCP](https://img.shields.io/badge/MCP-server-8A2BE2)
+![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-lightgrey)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Every finding points to the exact file and line it came from. When privcheck
-can't tell for sure, it says **NOT-DETERMINABLE** instead of guessing.
+</div>
 
-> **Important:** This is an early prototype and an evidence report, not legal
-> advice. Use it to prepare for a conversation with a lawyer, not to replace one.
+> ⚠️ **Early alpha. An evidence report, not legal advice.** Use it to prepare for a conversation with a lawyer or auditor, not to replace one.
 
-## Getting started
+## 🔍 What it does
 
-You need Python installed. Then, in a terminal:
+Point it at a project folder. You get one report (an "evidence pack") with four checks:
 
-```sh
-pip install privcheck
-```
+| # | Check | What you learn |
+|---|-------|----------------|
+| 1 | 🗂️ **Personal-data inventory** | Which fields (email, phone, Aadhaar, PAN, DOB, ...) your data models and API specs hold, and where. |
+| 2 | 📝 **Consent-notice itemization** | Whether your consent/signup pages list the data, purposes and rights that DPDPA Rule 3 / GDPR Arts. 12-13 expect. |
+| 3 | 🌐 **Notice-language coverage** | Which of English + the 22 Eighth Schedule languages your locale files cover (DPDPA §5(3)). |
+| 4 | 🔐 **Security-control evidence** | Hardcoded secrets, weak hashes, ECB mode, disabled TLS checks, committed `.env` files, mapped to ISO/IEC 27001:2022 Annex A. |
 
-Run it from your project folder:
+Verdicts are `PASS`, `FAIL`, `NOT-DETERMINABLE` or `NOT-APPLICABLE`. Check 1 is an inventory, not a verdict.
+
+## 🚀 Quick start
+
+privcheck is not on PyPI yet, so install straight from GitHub (Python 3.10+, no other dependencies):
 
 ```sh
+pip install git+https://github.com/cdmx-in/privcheck.git
 privcheck scan . --out evidence-pack.md
 ```
 
-That creates `evidence-pack.md` — open it in any text editor or on GitHub.
+Open `evidence-pack.md` in any editor or on GitHub. Want Check 2 as well? Install the LLM extra (read the privacy note under Limitations first):
 
-### Options
+```sh
+pip install "privcheck[llm] @ git+https://github.com/cdmx-in/privcheck.git"
+export ANTHROPIC_API_KEY=...
+privcheck scan . --consent-templates "templates/**/*.html"
+```
 
-- `--profile dpdpa` or `--profile gdpr` — which law to check against
-  (default: `dpdpa`)
-- `--consent-templates "templates/**/*.html"` — tell privcheck where your
-  consent/signup pages are (it won't find them on its own)
-- `--local-only` — guarantees nothing leaves your machine
-- `--exclude vendor` — skip a directory name everywhere (repeatable);
-  `node_modules`, `.git`, build output etc. are always skipped
-- `--format json` — machine-readable output (same structure the MCP server
-  returns); `--format html` — a self-contained page you can hand to a lawyer
-  or auditor
-- `--fail-on fail` — exit non-zero when any check FAILs, so CI can gate on it
-  (`--fail-on findings` also fails on any inventory or security finding)
-- `--baseline privcheck-baseline.json` — first run records existing findings;
-  later runs suppress them so `--fail-on findings` gates only on *new* ones
-  (refresh with `--update-baseline`)
+## 🧰 Usage
 
-To silence a false positive, add `privcheck-ignore` in a comment on that line —
-it will be skipped by the scanners.
+```sh
+privcheck scan [ROOT] [options]        # ROOT defaults to "."
+```
 
-Options can also live in the scanned project's `pyproject.toml` (explicit CLI
-flags win):
+| Option | What it does |
+|--------|--------------|
+| `--profile dpdpa\|gdpr` | Which law to check against (default `dpdpa`). Check 3 is `NOT-APPLICABLE` under `gdpr`. |
+| `--consent-templates GLOB` | Consent/signup templates, relative to ROOT. Not auto-discovered. |
+| `--local-only` | Never contact the Anthropic API. Check 2 becomes `NOT-DETERMINABLE`. |
+| `--format markdown\|json\|html` | Output format. `json` matches the MCP server; `html` is a standalone page for auditors. |
+| `--out FILE` | Also write the report to `FILE`. |
+| `--exclude DIR` | Skip a directory name everywhere (repeatable). `.git`, `node_modules`, `dist`, `build`, `.venv`, `venv`, `__pycache__`, `coverage` are always skipped. |
+| `--fail-on fail\|findings` | Exit 1 for CI. `fail`: any check `FAIL`s. `findings`: also any inventory or control finding. |
+| `--baseline FILE` | First run records today's findings; later runs ignore them so `--fail-on findings` only trips on new ones. |
+| `--update-baseline` | Rewrite the baseline from the current scan. |
+
+Examples:
+
+```sh
+privcheck scan . --profile gdpr --local-only                       # GDPR, fully offline
+privcheck scan . --format html --out evidence-pack.html            # shareable page
+privcheck scan . --local-only --baseline privcheck-baseline.json --fail-on findings   # CI gate
+```
+
+**Silence a false positive:** put `privcheck-ignore` in a comment on that line.
+
+**Config file:** options can live in the scanned project's `pyproject.toml` (explicit flags win). Needs Python 3.11+; on 3.10 this section is ignored.
 
 ```toml
 [tool.privcheck]
 profile = "dpdpa"
 exclude = ["vendor"]
-fail_on = "findings"
+fail_on = "findings"          # or "fail"
 baseline = "privcheck-baseline.json"
+consent_templates = "templates/**/*.html"
 ```
 
-**Privacy note:** the consent-notice check (Check 2) sends your template text
-to Anthropic's Claude AI for classification, and needs an API key
-(`ANTHROPIC_API_KEY`). Install it with `pip install "privcheck[llm]"`.
-The tool warns you before sending anything, and `--local-only` skips it
-entirely. If you're scanning someone else's code, get their OK first.
+## 📄 Sample output
 
-## Using with Claude Code
+Real output from the bundled [demo app](examples/) (trimmed; full pack in [`examples/evidence-pack.md`](examples/evidence-pack.md)):
 
-privcheck also works as a Claude Code plugin — the included MCP server
-(`privcheck-mcp`) lets Claude run scans for you.
+**Check 1 — Personal-Data Inventory**
 
-## For developers
+| Location | Field | Category | Source |
+|---|---|---|---|
+| `prisma/schema.prisma:11` | `aadhaarNumber` | government-id | prisma |
+| `migrations/001_init.sql:4` | `pan_number` | government-id | sql |
 
-Built on the same idea as [vaporcheck](https://github.com/cdmx-in/vaporcheck):
-verify claims against reality, never generate advice. Supported stacks:
-Prisma, TypeORM, SQL migrations, OpenAPI specs, Django models, SQLAlchemy
-models, Mongoose schemas, and GraphQL SDL — anything else returns
-NOT-DETERMINABLE. A runnable demo lives in [examples/](examples/), with the
-evidence pack it produces. Check 4 is regex-based control-deviation evidence mapped to
-ISO/IEC 27001:2022 Annex A; it never claims ISMS conformity (that's
-organizational, not code).
+**Check 3 — Notice-Language Coverage:** `FAIL` — present (3/23): en, hi, ta
 
-Run the tests with:
+**Check 4 — Security-Control Evidence**
+
+| Location | Issue | Annex A control | Evidence |
+|---|---|---|---|
+| `src/config.js:5` | TLS verification disabled | A.8.21 Security of network services | `rejectUnauthorized: false, // disables TLS certificate verification` |
+| `src/legacy.py:6` | weak hash (MD5/SHA-1) | A.8.24 Use of cryptography | `return hashlib.md5(token.encode()).hexdigest()` |
+| `src/settings.py:2` | debug enabled in settings | A.8.9 Configuration management | `DEBUG = True` |
+
+## 🔌 Claude Code / MCP
+
+privcheck ships a dependency-free MCP server (stdio). After installing, register it with any MCP client:
+
+```json
+{ "mcpServers": { "privcheck": { "command": "privcheck-mcp" } } }
+```
+
+It exposes one tool, `privcheck_scan(root, profile?, consent_templates?, local_only?, exclude?)`, returning the markdown pack plus structured results. Without `local_only: true`, Check 2 sends the matched templates to the Anthropic API. The repo also contains a Claude Code plugin manifest at [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json).
+
+## ⚙️ How it works
+
+- **Check 1** matches field *names* (never values) in Prisma, TypeORM entities (`*.entity.ts`), SQL migrations, OpenAPI/Swagger specs, Django models, SQLAlchemy models, Mongoose schemas and GraphQL SDL. Other stacks give `NOT-DETERMINABLE`.
+- **Check 2** asks Claude to classify each template against the legal rubric. It is told to answer `NOT-DETERMINABLE` unless it is clearly a notice. Override the model with `PRIVCHECK_MODEL`.
+- **Check 3** looks for `locales`, `locale`, `i18n`, `lang`, `langs`, `translations`, `messages` folders and reads language codes from file/folder names (`hi.json`, `ta/`, `en_US.yml`). `PASS` needs English plus all 22 languages, a deliberately strict reading.
+- **Check 4** is regex over source and config files (secret values are redacted in the report; files over 1 MB, lockfiles and minified files are skipped).
+
+## ⚠️ Limitations and security notes
+
+- 🔒 **Check 2 and privacy:** template text is sent to Anthropic's API. privcheck prints a warning first; `--local-only` skips it. Only files under the scan root are sent. Get permission before scanning code you don't own.
+- 🧪 Detection is pattern-based: expect false positives and misses. "No findings" is **not** conformity. ISMS conformity is organizational and can't be read from code.
+- 📁 The `.env` rule flags any non-empty `.env*` file on disk (except `.env.example`, `.sample`, `.template`, `.dist`), whether or not git ignores it.
+- 🔁 `--baseline` suppresses known *findings* only. A `FAIL` verdict (for example Check 3) still trips `--fail-on`.
+- 🔗 Symlinks and unreadable files are skipped.
+
+## 🤝 Contributing
+
+Issues and PRs welcome.
 
 ```sh
+pip install pytest ruff
 python -m pytest privcheck -q
+ruff check privcheck
 ```
 
-## License
+See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
-Apache-2.0 © Codemax IT Solutions Pvt. Ltd.
+## 📜 License
+
+[Apache-2.0](LICENSE) © [Codemax IT Solutions Pvt. Ltd.](https://cdmx.in)

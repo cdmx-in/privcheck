@@ -15,6 +15,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: pip install pytest && python -m pytest privcheck -q
       - run: pip install build && python -m build
-      - run: python -m pytest privcheck -q
       - uses: pypa/gh-action-pypi-publish@release/v1

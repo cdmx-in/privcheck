@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .pii import SKIP_DIRS, walk_files
+from .pii import read_text, walk_files
 
 SOURCE_EXTS = {
     ".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".rb", ".php", ".cs",
@@ -106,10 +106,10 @@ class IsmsResult:
     files_scanned: int = 0
 
 
-def _excerpt(line: str, redact: str | None) -> str:
+def _excerpt(line: str, secrets: list[str]) -> str:
     text = line.strip()
-    if redact:
-        text = text.replace(redact, "…")  # never reproduce the value
+    for value in sorted(secrets, key=len, reverse=True):
+        text = text.replace(value, "…")  # never reproduce a secret value
     return text[:80].replace("|", "\\|").replace("`", "'")
 
 
@@ -123,7 +123,7 @@ def check(root: str | Path) -> IsmsResult:
         rel = p.relative_to(root).as_posix()
 
         if name == ".env" or (name.startswith(".env.") and not _ENV_OK.search(name)):
-            text = p.read_text(errors="replace")
+            text = read_text(p)
             if "=" in text:
                 result.findings.append(IsmsFinding(
                     rel, 1, "environment secrets file committed",
@@ -136,10 +136,12 @@ def check(root: str | Path) -> IsmsResult:
         result.files_scanned += 1
         is_settings = name.startswith("settings") and p.suffix == ".py"
         is_test = bool(_TEST_PATH.search(rel))
-        for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+        for n, line in enumerate(read_text(p).splitlines(), 1):
             if "privcheck-ignore" in line:
                 continue
             in_comment = bool(_COMMENT.match(line))
+            hits: list[tuple[str, str]] = []
+            secrets: list[str] = []  # every secret on the line is redacted in every finding
             for issue, control, rx, redact in RULES:
                 if in_comment and not redact:
                     continue  # advice patterns in comments are docs, not code
@@ -148,12 +150,11 @@ def check(root: str | Path) -> IsmsResult:
                 if m := rx.search(line):
                     if issue == "hardcoded secret" and _PLACEHOLDER.match(m.group(2)):
                         continue
-                    value = (m.group(2) if issue == "hardcoded secret" else m.group(0)) \
-                        if redact else None
-                    result.findings.append(
-                        IsmsFinding(rel, n, issue, control, _excerpt(line, value)))
+                    hits.append((issue, control))
+                    if redact:
+                        secrets.append(m.group(2) if issue == "hardcoded secret" else m.group(0))
             if is_settings and _DEBUG_TRUE.match(line):
-                result.findings.append(IsmsFinding(
-                    rel, n, "debug enabled in settings",
-                    "A.8.9 Configuration management", _excerpt(line, None)))
+                hits.append(("debug enabled in settings", "A.8.9 Configuration management"))
+            for issue, control in hits:
+                result.findings.append(IsmsFinding(rel, n, issue, control, _excerpt(line, secrets)))
     return result

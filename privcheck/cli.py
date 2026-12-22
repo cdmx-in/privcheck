@@ -88,7 +88,7 @@ def main(argv=None) -> int:
 
     templates: list[Path] = []
     if args.consent_templates:
-        templates = sorted(p for p in root.glob(args.consent_templates) if p.is_file())
+        templates = notice.find_templates(root, args.consent_templates)
         if templates and not args.local_only:
             print(f"note: Check 2 sends the text of {len(templates)} template(s) to the "
                   "Anthropic API for classification (use --local-only to skip).",

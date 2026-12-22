@@ -15,6 +15,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .pii import read_text
+
 MODEL = os.environ.get("PRIVCHECK_MODEL", "claude-opus-4-8")
 MAX_TEMPLATE_CHARS = 60_000  # per template; larger files are truncated with a note
 
@@ -54,6 +56,17 @@ class NoticeResult:
     verdict: str
     missing_elements: list[str] = field(default_factory=list)
     rationale: str = ""
+
+
+def find_templates(root: Path, pattern: str) -> list[Path]:
+    """Files matching `pattern` under root. Anything that resolves outside root
+    (``../x``, symlinks) is dropped: matched files are sent to the Anthropic API."""
+    base = root.resolve()
+    try:
+        return sorted(p for p in base.glob(pattern)
+                      if p.is_file() and p.resolve().is_relative_to(base))
+    except (NotImplementedError, ValueError):  # absolute or empty pattern
+        return []
 
 
 def _classify_text(client, text: str, profile: str) -> dict:
@@ -106,7 +119,7 @@ def check(template_paths: list[Path], root: Path, profile: str,
     for p in template_paths:
         rel = p.relative_to(root).as_posix() if p.is_absolute() else str(p)
         try:
-            text = p.read_text(errors="replace")[:MAX_TEMPLATE_CHARS]
+            text = read_text(p)[:MAX_TEMPLATE_CHARS]
             data = _classify_text(client, text, profile)
             results.append(NoticeResult(rel, data["verdict"],
                                         data.get("missing_elements", []),

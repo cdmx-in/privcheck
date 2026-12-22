@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Check 4 excerpts no longer echo a secret that sits on the same line as another
+  finding (e.g. a token next to `verify=False`); every secret on the line is redacted.
+- Check 3 found no locales when the scan root lived under a directory named
+  `build`, `dist`, `venv`, ... (skip-dir names were matched against the absolute
+  path). It now walks with pruning, like the other checks.
+- `--consent-templates` / `consent_templates` can no longer match files outside the
+  scan root (`../x`, symlinks) — those files are sent to the Anthropic API — and an
+  absolute glob no longer crashes the CLI.
+- A broken symlink (or FIFO) in the scanned tree no longer crashes or hangs the scan;
+  symlinks and unreadable files are skipped. Files are read as UTF-8 on every OS.
+- Scan results are in a stable (sorted) order.
+- "No supported sources" message and the MCP tool description listed only four of
+  the eight supported stacks.
+- Publish workflow never installed pytest, so its test step could not pass.
+- `pyproject.toml` needs `setuptools>=77` for the SPDX `license` string.
+- Plugin manifest version/description were stale.
+
+### Added
+- `examples/evidence-pack.md` (referenced by the changelog, but ignored by `.gitignore`).
+- `ruff` lint job and Python 3.11 in the test workflow.
+
 ## 0.3.0 — 2026-07-25
 
 ### Added

@@ -25,10 +25,12 @@ TOOLS = [{
     "name": "privcheck_scan",
     "description": (
         "Scan a codebase and produce a compliance evidence pack: a personal-data "
-        "INVENTORY (Prisma/TypeORM/SQL/OpenAPI, file:line cited), a consent-notice "
+        f"INVENTORY ({pii.SUPPORTED}; file:line cited), a consent-notice "
         "itemization check (DPDPA Rule 3 / GDPR Art. 13), a DPDPA notice-language "
         "coverage check, and security-control evidence mapped to ISO/IEC 27001:2022 "
         "Annex A (hardcoded secrets, weak crypto, disabled TLS verification). "
+        "The consent-notice check sends the matched template text to the Anthropic "
+        "API unless local_only is true. "
         "Verdicts are PASS/FAIL/NOT-DETERMINABLE/NOT-APPLICABLE — findings, never "
         "legal advice."
     ),
@@ -67,7 +69,7 @@ def _scan(args: dict) -> dict:
     local_only = bool(args.get("local_only"))
     templates: list[Path] = []
     if glob := args.get("consent_templates"):
-        templates = sorted(p for p in root.glob(glob) if p.is_file())
+        templates = notice.find_templates(root, glob)
     # the server is long-lived, so excludes must not leak into later calls
     added = set(args.get("exclude") or []) - pii.SKIP_DIRS
     pii.SKIP_DIRS |= added

@@ -13,7 +13,7 @@ from . import __version__
 from .isms import IsmsResult
 from .languages import REQUIRED, LanguageResult
 from .notice import NoticeResult
-from .pii import Finding
+from .pii import SUPPORTED, Finding
 
 DISCLAIMER = (
     "> **This is an evidence pack, not legal advice.** It reports what was found in "
@@ -54,9 +54,8 @@ def render(root: str, profile: str, findings: list[Finding], sources: list[str],
         lines += [f"No personal-data fields detected in the supported sources present "
                   f"({', '.join(sources)})."]
     else:
-        lines += ["**NOT-DETERMINABLE** — none of the supported sources (Prisma, TypeORM "
-                  "entities, SQL migrations, OpenAPI specs) were found. Other stacks are "
-                  "out of scope for v0."]
+        lines += [f"**NOT-DETERMINABLE** — none of the supported sources ({SUPPORTED}) "
+                  "were found. Other stacks are out of scope."]
     nd_bucket: list[str] = []
     if not sources:
         nd_bucket.append("Check 1: no supported data-model sources found in this codebase.")
@@ -79,7 +78,7 @@ def render(root: str, profile: str, findings: list[Finding], sources: list[str],
         lines.append(f"- Present ({len(languages.present)}/{len(REQUIRED)}): "
                      + ", ".join(languages.present))
     if languages.missing:
-        lines.append(f"- Missing: " + ", ".join(
+        lines.append("- Missing: " + ", ".join(
             f"{c} ({REQUIRED[c]})" for c in languages.missing))
     if languages.note:
         lines.append(f"- {languages.note}")
@@ -218,8 +217,7 @@ def render_html(root: str, profile: str, findings: list[Finding], sources: list[
                    f"present ({e(', '.join(sources))}).</p>")
     else:
         out.append(f'<p>{_badge("NOT-DETERMINABLE")} — none of the supported sources '
-                   "(Prisma, TypeORM entities, SQL migrations, OpenAPI specs) were "
-                   "found. Other stacks are out of scope for v0.</p>")
+                   f"({e(SUPPORTED)}) were found. Other stacks are out of scope.</p>")
     nd_bucket: list[str] = []
     if not sources:
         nd_bucket.append("Check 1: no supported data-model sources found in this codebase.")
